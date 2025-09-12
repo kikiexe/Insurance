@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ethers } from "ethers";
 import {
   FaPiggyBank,
   FaHeartbeat,
@@ -12,21 +13,75 @@ import {
   FaCoins,
   FaBitcoin,
 } from "react-icons/fa";
-import "./index.css"; // Make sure this CSS is imported
+// Impor konfigurasi kontrak kita
+import { factoryContractConfig, idrxContractConfig } from "./config.js";
+import "./index.css";
 
 const InsuranceSelection = () => {
   const [selectedInsurance, setSelectedInsurance] = useState(null);
   const [showDetails, setShowDetails] = useState(false);
-  // NEW STATE to track the payment method
-  const [paymentMethod, setPaymentMethod] = useState("IDRX"); 
+  const [paymentMethod, setPaymentMethod] = useState("IDRX");
+  // State untuk melacak status transaksi
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [txStatus, setTxStatus] = useState("");
 
   const insuranceTypes = [
-    // Product data remains the same, price will be rendered dynamically
-    { id: "pension", title: "Pension Fund Insurance", subtitle: "A secure retirement preparation", icon: FaPiggyBank, color: "from-blue-500 to-cyan-500", features: ["Funds locked in a smart contract", "Automatic disbursement at maturity", "Assignable beneficiary"], benefits: ["Assets safe from inflation", "Transparent and cannot be manipulated", "Funds are 100% yours"], priceIDRX: "50,000 IDRX", priceBTC: "0.0001 BTC", coverage: "One-time Premium" },
-    { id: "health", title: "Health Insurance", subtitle: "Comprehensive health protection", icon: FaHeartbeat, color: "from-green-500 to-emerald-500", features: ["Inpatient and outpatient care", "Surgery and medications", "Critical illness protection"], benefits: ["Global hospital coverage", "No age limit", "Instant claim process"], priceIDRX: "30,000 IDRX", priceBTC: "0.00006 BTC", coverage: "One-time Premium" },
-    { id: "education", title: "Education Insurance", subtitle: "Guaranteed education for your child's future", icon: FaGraduationCap, color: "from-purple-500 to-indigo-500", features: ["Guaranteed education funds", "Flexible time period", "Protection in case of risk"], benefits: ["Guaranteed funds through university", "Smart contract secured", "Automatic disbursement"], priceIDRX: "40,000 IDRX", priceBTC: "0.00008 BTC", coverage: "One-time Premium" },
-    { id: "life", title: "Life Insurance", subtitle: "Financial protection for your family", icon: FaShieldAlt, color: "from-rose-500 to-red-500", features: ["Comprehensive life protection", "Death benefit in IDRX/BTC", "Permanent disability protection"], benefits: ["100% automatic death benefit", "Total permanent disability protection", "Instant payout"], priceIDRX: "20,000 IDRX", priceBTC: "0.00004 BTC", coverage: "One-time Premium" },
+    { id: "pension", title: "Pension Fund Insurance", subtitle: "Secure your future with an ETH-based pension fund.", icon: FaPiggyBank, color: "from-blue-500 to-cyan-500", features: ["Funds locked in a smart contract", "Automatic payout at maturity", "Assignable beneficiary"], benefits: ["Assets safe from fiat inflation", "Transparent and immutable", "100% ownership of funds"], priceIDRX: "50000 IDRX", priceBTC: "0.0001 BTC", coverage: "One-Time Premium" },
+    { id: "education", title: "Education Insurance", subtitle: "Guarantee your child's education funds in the future.", icon: FaGraduationCap, color: "from-purple-500 to-indigo-500", features: ["Flexible term based on education level", "Automatic fund release when needed", "Protection for parents' risk"], benefits: ["Guaranteed funds through university", "Assets protected on the blockchain", "Instant, bureaucracy-free claims"], priceIDRX: "100000 IDRX", priceBTC: "0.0002 BTC", coverage: "One-Time Premium" },
+    { id: "life", title: "Life Insurance", subtitle: "Protect your family's finances from unexpected risks.", icon: FaShieldAlt, color: "from-rose-500 to-red-500", features: ["Coverage up to 100M IDRX", "Claim verification via trusted Oracle", "Clear beneficiary designation"], benefits: ["Instant payout after verification", "Provides peace of mind for your family", "Fully on-chain process"], priceIDRX: "20000 IDRX", priceBTC: "0.00004 BTC", coverage: "One-Time Premium" },
+    { id: "health", title: "Health Insurance (Parametric)", subtitle: "Automated claims for specific medical conditions.", icon: FaHeartbeat, color: "from-green-500 to-emerald-500", features: ["Focus on critical illnesses", "Automated claims based on Oracle data", "No complex administrative processes"], benefits: ["Funds released upon verified diagnosis", "Helps with unexpected medical costs", "Fast and efficient"], priceIDRX: "30000 IDRX", priceBTC: "0.00006 BTC", coverage: "One-Time Premium" },
   ];
+
+  // --- FUNGSI BARU UNTUK MEMBELI POLIS ---
+  async function handleBuyPolicy(insurance) {
+    if (!window.ethereum) {
+      alert("Please install MetaMask!");
+      return;
+    }
+
+    setIsProcessing(true);
+    setTxStatus("Connecting to wallet...");
+
+    try {
+      const provider = new ethers.BrowserProvider(window.ethereum);
+      const signer = await provider.getSigner();
+
+      const idrxContract = new ethers.Contract(idrxContractConfig.address, idrxContractConfig.abi, signer);
+      const factoryContract = new ethers.Contract(factoryContractConfig.address, factoryContractConfig.abi, signer);
+
+      const premium = ethers.parseUnits(insurance.priceIDRX, 18); // IDRX punya 18 desimal
+      const userAddress = await signer.getAddress();
+
+      // --- Langkah 1: Approval ---
+      setTxStatus("1/2 - Requesting approval to spend your IDRX...");
+      const allowance = await idrxContract.allowance(userAddress, factoryContractConfig.address);
+      
+      if (allowance < premium) {
+        const approveTx = await idrxContract.approve(factoryContractConfig.address, premium);
+        await approveTx.wait(); // Tunggu transaksi approval selesai
+      }
+
+      // --- Langkah 2: Membuat Polis ---
+      setTxStatus("2/2 - Creating your insurance policy...");
+      
+      // Kita asumsikan semua adalah Endowment untuk contoh ini
+      // Durasi kita set 1 tahun (dalam detik) sebagai contoh
+      const oneYearInSeconds = 365 * 24 * 60 * 60;
+      const createPolicyTx = await factoryContract.createEndowmentPolicy(userAddress, premium, oneYearInSeconds);
+      
+      await createPolicyTx.wait(); // Tunggu transaksi pembuatan polis selesai
+
+      setTxStatus("Policy created successfully!");
+      alert("Selamat! Polis asuransi Anda telah berhasil dibuat.");
+
+    } catch (error) {
+      console.error("Transaction failed:", error);
+      setTxStatus("Transaction failed. Check console for details.");
+      alert("Transaksi gagal. Silakan periksa konsol untuk detailnya.");
+    } finally {
+      setIsProcessing(false);
+    }
+  }
 
   const handleInsuranceSelect = (insurance) => {
     window.scrollTo(0, 0);
@@ -36,26 +91,22 @@ const InsuranceSelection = () => {
 
   const handleBack = () => {
     setShowDetails(false);
-    setTimeout(() => setSelectedInsurance(null), 300);
+    setTxStatus(""); // Reset status saat kembali
   };
-  
-  // Product detail view
+
   if (showDetails && selectedInsurance) {
     return (
-        <div className="min-h-screen w-full flex items-center justify-center p-4">
+      <div className="min-h-screen w-full flex items-center justify-center p-4">
         <div className="max-w-4xl mx-auto w-full">
-          {/* ... (code for back button and header remains the same) ... */}
           <div className="text-center mb-8">
             <button onClick={handleBack} className="inline-flex items-center text-blue-400 hover:text-blue-300 mb-4 transition-colors">
               <FaArrowRight className="rotate-180 mr-2" />
-              Back
+              Back to Insurance Options
             </button>
             <h1 className="text-4xl font-bold text-white mb-2">{selectedInsurance.title}</h1>
             <p className="text-gray-300 text-lg">{selectedInsurance.subtitle}</p>
           </div>
-
           <div className="glass-card overflow-hidden">
-            {/* ... (code for detail card header remains the same) ... */}
             <div className={`bg-gradient-to-r ${selectedInsurance.color} text-white p-8`}>
                 <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div className="flex items-center text-center sm:text-left">
@@ -63,15 +114,12 @@ const InsuranceSelection = () => {
                         <div><h2 className="text-3xl font-bold">{selectedInsurance.title}</h2></div>
                     </div>
                     <div className="text-center sm:text-right flex-shrink-0">
-                        {/* DYNAMIC PRICE */}
-                        <p className="text-3xl font-bold">{paymentMethod === 'IDRX' ? selectedInsurance.priceIDRX : selectedInsurance.priceBTC}</p>
+                        <p className="text-3xl font-bold">{paymentMethod === 'IDRX' ? `${selectedInsurance.priceIDRX} IDRX` : selectedInsurance.priceBTC}</p>
                         <p className="text-white/80">{selectedInsurance.coverage}</p>
                     </div>
                 </div>
             </div>
-
             <div className="p-8">
-              {/* ... (code for features and benefits remains the same) ... */}
               <div className="grid md:grid-cols-2 gap-8">
                 <div>
                   <h3 className="text-2xl font-semibold text-white mb-4">Main Features</h3>
@@ -96,24 +144,17 @@ const InsuranceSelection = () => {
                   </ul>
                 </div>
               </div>
-              
-              {/* --- DYNAMIC PAYMENT SECTION --- */}
               <div className="mt-8 pt-8 border-t border-white/20">
-                {paymentMethod === 'IDRX' ? (
-                  // View if IDRX is selected
-                  <button className="w-full btn-gradient-blue py-3 px-6 text-lg flex items-center justify-center gap-2">
-                      <FaCoins />
-                      Buy Policy with IDRX
-                  </button>
+                {isProcessing ? (
+                  <div className="text-center text-blue-300">{txStatus}</div>
                 ) : (
-                  // View if BTC is selected
-                  <div>
-                    <h3 className="text-xl font-semibold text-center text-white mb-4">Payment with Bitcoin</h3>
-                    <div className="bg-white/10 p-4 rounded-lg text-center">
-                        <p className="text-gray-300">The feature to pay with BTC is coming soon!</p>
-                        <p className="font-bold text-orange-400 text-lg mt-2">Coming Soon</p>
-                    </div>
-                  </div>
+                  <button 
+                    onClick={() => handleBuyPolicy(selectedInsurance)}
+                    className="w-full btn-gradient-blue py-3 px-6 text-lg flex items-center justify-center gap-2"
+                  >
+                    <FaCoins />
+                    Buy Policy with IDRX
+                  </button>
                 )}
               </div>
             </div>
@@ -123,7 +164,7 @@ const InsuranceSelection = () => {
     );
   }
 
-  // Main view
+  // ... (kode untuk tampilan utama tetap sama)
   return (
     <div className="w-full p-4 sm:p-6 lg:p-8">
       <div className="max-w-7xl mx-auto">
@@ -133,7 +174,6 @@ const InsuranceSelection = () => {
             Built on smart contracts for transparency, security, and automated claims.
           </p>
 
-          {/* --- PAYMENT SELECTION BUTTONS --- */}
           <div className="flex justify-center items-center gap-2 mt-6 p-2 glass-card max-w-sm mx-auto">
             <button 
               onClick={() => setPaymentMethod('IDRX')}
@@ -150,7 +190,6 @@ const InsuranceSelection = () => {
           </div>
         </div>
 
-        {/* Insurance Cards Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
           {insuranceTypes.map((insurance) => (
             <div key={insurance.id} className="glass-card overflow-hidden flex flex-col justify-between hover:-translate-y-2 transition-transform duration-300 cursor-pointer" onClick={() => handleInsuranceSelect(insurance)}>
@@ -170,7 +209,6 @@ const InsuranceSelection = () => {
                 </ul>
                 <div className="border-t border-white/20 pt-4 mt-auto">
                   <p className="text-sm text-gray-400">{insurance.coverage}</p>
-                  {/* DYNAMIC PRICE */}
                   <p className="text-2xl font-bold text-white mb-4">{paymentMethod === 'IDRX' ? insurance.priceIDRX : insurance.priceBTC}</p>
                   <button className="w-full btn-gradient-blue font-semibold py-2">View Details</button>
                 </div>
@@ -179,7 +217,6 @@ const InsuranceSelection = () => {
           ))}
         </div>
         
-        {/* ... (code for "Why Choose Us" remains the same) ... */}
         <div className="mt-16 text-center">
             <div className="glass-card p-8 max-w-4xl mx-auto">
                 <h2 className="text-3xl font-bold text-white mb-6">Why Choose On-Chain Insurance?</h2>
